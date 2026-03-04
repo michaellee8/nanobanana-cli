@@ -26,3 +26,5 @@ nanobanana-output/
 
 # Environment
 .env
+references/
+.serena/
