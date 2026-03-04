@@ -42,11 +42,20 @@ func runNanobanana(cmd *cobra.Command, args []string) error {
 		for _, kw := range r.keywords {
 			if strings.Contains(text, kw) {
 				fmt.Fprintf(os.Stderr, "Detected intent: %s\n", r.command)
-				fmt.Fprintf(os.Stderr, "Suggested command: %s\n", r.example)
-				fmt.Fprintf(os.Stderr, "Running as generate with your prompt...\n\n")
+				fmt.Fprintf(os.Stderr, "Suggested command: %s\n\n", r.example)
 
-				rootCmd.SetArgs([]string{"generate", args[0]})
-				return rootCmd.Execute()
+				// Commands that need extra args (edit, restore) can't be auto-routed
+				// from a single string, so route single-arg commands directly
+				switch r.command {
+				case "icon", "pattern", "story", "diagram":
+					rootCmd.SetArgs([]string{r.command, args[0]})
+					return rootCmd.Execute()
+				default:
+					// edit/restore need image path + instructions, fall through to generate
+					fmt.Fprintf(os.Stderr, "Note: '%s' requires additional arguments. Running as generate instead.\n\n", r.command)
+					rootCmd.SetArgs([]string{"generate", args[0]})
+					return rootCmd.Execute()
+				}
 			}
 		}
 	}

@@ -135,7 +135,7 @@ func (g *Generator) editOrRestore(ctx context.Context, imagePath, instructions, 
 		{
 			Parts: []*genai.Part{
 				{Text: prompt},
-				{InlineData: &genai.Blob{Data: imageData, MIMEType: "image/png"}},
+				{InlineData: &genai.Blob{Data: imageData, MIMEType: detectMIMEType(resolved)}},
 			},
 		},
 	}, config)
@@ -184,7 +184,11 @@ func (g *Generator) GenerateIcon(ctx context.Context, prompt string, sizes []int
 			continue
 		}
 
-		saved, err := g.saveImagesFromResponse(result, fmt.Sprintf("icon_%s_%d", prompt, size))
+		ext := format
+		if ext == "" {
+			ext = "png"
+		}
+		saved, err := g.saveImagesFromResponseWithExt(result, fmt.Sprintf("icon_%s_%d", prompt, size), ext)
 		if err != nil {
 			continue
 		}
@@ -257,7 +261,7 @@ func (g *Generator) GenerateStory(ctx context.Context, prompt string, steps int,
 
 	var files []string
 	for i := 1; i <= steps; i++ {
-		stepPrompt := buildStoryStepPrompt(prompt, i, steps, storyType, style, transition)
+		stepPrompt := buildStoryStepPrompt(prompt, i, steps, storyType, style, layout, transition)
 
 		config := &genai.GenerateContentConfig{
 			ResponseModalities: []string{"TEXT", "IMAGE"},
@@ -329,6 +333,37 @@ func (g *Generator) GenerateDiagram(ctx context.Context, prompt, diagramType, st
 
 // --- Response handling ---
 
+func (g *Generator) saveImagesFromResponseWithExt(result *genai.GenerateContentResponse, promptHint, forceExt string) ([]string, error) {
+	var files []string
+
+	if result == nil || len(result.Candidates) == 0 {
+		return nil, fmt.Errorf("no response from API")
+	}
+
+	for _, candidate := range result.Candidates {
+		if candidate.Content == nil {
+			continue
+		}
+		for _, part := range candidate.Content.Parts {
+			if part.InlineData != nil && len(part.InlineData.Data) > 0 {
+				path := fileutil.GenerateFilename(promptHint, forceExt, g.outputDir)
+				if err := fileutil.SaveImage(part.InlineData.Data, path); err != nil {
+					return nil, fmt.Errorf("failed to save image: %w", err)
+				}
+
+				absPath, _ := filepath.Abs(path)
+				files = append(files, absPath)
+			}
+		}
+	}
+
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no images in API response")
+	}
+
+	return files, nil
+}
+
 func (g *Generator) saveImagesFromResponse(result *genai.GenerateContentResponse, promptHint string) ([]string, error) {
 	var files []string
 
@@ -366,6 +401,20 @@ func (g *Generator) saveImagesFromResponse(result *genai.GenerateContentResponse
 }
 
 // --- Prompt builders ---
+
+func detectMIMEType(path string) string {
+	lower := strings.ToLower(path)
+	switch {
+	case strings.HasSuffix(lower, ".jpg"), strings.HasSuffix(lower, ".jpeg"):
+		return "image/jpeg"
+	case strings.HasSuffix(lower, ".gif"):
+		return "image/gif"
+	case strings.HasSuffix(lower, ".webp"):
+		return "image/webp"
+	default:
+		return "image/png"
+	}
+}
 
 func buildBatchPrompts(base string, styles, variations []string, count int) []string {
 	var prompts []string
@@ -447,7 +496,7 @@ func buildPatternPrompt(prompt, patternType, style, density, colors, size string
 	return strings.Join(parts, ", ")
 }
 
-func buildStoryStepPrompt(prompt string, step, totalSteps int, storyType, style, transition string) string {
+func buildStoryStepPrompt(prompt string, step, totalSteps int, storyType, style, layout, transition string) string {
 	parts := []string{prompt}
 	parts = append(parts, fmt.Sprintf("step %d of %d", step, totalSteps))
 	if storyType != "" {
@@ -455,6 +504,9 @@ func buildStoryStepPrompt(prompt string, step, totalSteps int, storyType, style,
 	}
 	if style != "" {
 		parts = append(parts, style+" art style")
+	}
+	if layout != "" {
+		parts = append(parts, layout+" layout")
 	}
 	if transition != "" && step > 1 {
 		parts = append(parts, transition+" transition from previous step")

@@ -1,7 +1,6 @@
 package fileutil
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,15 +43,6 @@ func EnsureOutputDir(dir string) error {
 // SaveImage writes image data to a file.
 func SaveImage(data []byte, path string) error {
 	return os.WriteFile(path, data, 0644)
-}
-
-// ReadImageAsBase64 reads an image file and returns its base64-encoded content.
-func ReadImageAsBase64(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(data), nil
 }
 
 // FindImage searches for an image file in common locations.

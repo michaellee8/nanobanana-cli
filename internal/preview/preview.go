@@ -23,9 +23,11 @@ func OpenImage(path string) error {
 		args = []string{path}
 	}
 
-	err := exec.Command(cmd, args...).Start()
-	if err != nil {
+	c := exec.Command(cmd, args...)
+	if err := c.Start(); err != nil {
 		return fmt.Errorf("failed to open preview: %w", err)
 	}
+	// Release the process so it doesn't become a zombie
+	go func() { _ = c.Wait() }()
 	return nil
 }
