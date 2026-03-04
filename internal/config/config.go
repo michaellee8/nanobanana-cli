@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	DefaultModel     = "gemini-2.0-flash-preview-image-generation"
+	DefaultModel     = "gemini-2.0-flash-exp-image-generation"
 	DefaultOutputDir = "nanobanana-output"
 )
 
