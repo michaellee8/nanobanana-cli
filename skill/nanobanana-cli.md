@@ -78,7 +78,7 @@ nanobanana-cli diagram "app wireframe" --type=wireframe --annotations=detailed
 ```
 
 ## Global Flags
-- `--model=MODEL`: Override the Gemini model (default: gemini-2.0-flash-exp-image-generation)
+- `--model=MODEL`: Override the Gemini model (default: gemini-3.1-flash-image-preview)
 - `--output-dir=DIR` or `-o DIR`: Output directory (default: ./nanobanana-output/)
 - `--preview`: Open images after generation (available on all commands)
 
