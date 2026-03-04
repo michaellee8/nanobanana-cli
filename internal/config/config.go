@@ -20,13 +20,13 @@ type Config struct {
 }
 
 func Load(modelOverride, outputDirOverride string) (*Config, error) {
-	// Load .env file first (env vars take precedence)
-	envPath := filepath.Join(homeDir(), ".config", "nanobanana-cli", ".env")
+	// Load .env file first (actual env vars take precedence over .env values)
+	envPath := envFilePath()
 	_ = godotenv.Load(envPath)
 
 	apiKey := resolveAPIKey()
 	if apiKey == "" {
-		return nil, fmt.Errorf("no API key found. Set one of: NANOBANANA_GEMINI_API_KEY, NANOBANANA_GOOGLE_API_KEY, GEMINI_API_KEY, GOOGLE_API_KEY\nor create %s", envPath)
+		return nil, fmt.Errorf("no API key found.\nSet one of these environment variables (checked in order):\n  NANOBANANA_GEMINI_API_KEY\n  NANOBANANA_GOOGLE_API_KEY\n  GEMINI_API_KEY\n  GOOGLE_API_KEY\nOr create %s\nNote: environment variables override values in the .env file.", envPath)
 	}
 
 	model := DefaultModel
@@ -63,7 +63,11 @@ func resolveAPIKey() string {
 	return ""
 }
 
-func homeDir() string {
-	h, _ := os.UserHomeDir()
-	return h
+func envFilePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: could not determine home directory: %v\n", err)
+		return ".env"
+	}
+	return filepath.Join(home, ".config", "nanobanana-cli", ".env")
 }

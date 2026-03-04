@@ -1,13 +1,7 @@
 package cmd
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var diagramCmd = &cobra.Command{
@@ -40,25 +34,30 @@ func init() {
 }
 
 func runDiagram(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(flagModel, flagOutputDir)
+	if err := validateEnum("type", diagramType, []string{"flowchart", "architecture", "network", "database", "wireframe", "mindmap", "sequence"}); err != nil {
+		return err
+	}
+	if err := validateEnum("complexity", diagramComplexity, []string{"simple", "detailed", "comprehensive", ""}); err != nil {
+		return err
+	}
+	if err := validateEnum("colors", diagramColors, []string{"mono", "accent", "categorical", ""}); err != nil {
+		return err
+	}
+	if err := validateEnum("annotations", diagramAnnotations, []string{"minimal", "detailed", ""}); err != nil {
+		return err
+	}
+
+	gen, err := initGenerator(cmd)
+	if err != nil {
+		return err
+	}
+	defer gen.Close()
+
+	result, err := gen.GenerateDiagram(cmd.Context(), args[0], diagramType, diagramStyle, diagramLayout, diagramComplexity, diagramColors, diagramAnnotations, diagramPreview)
 	if err != nil {
 		return err
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
-	if err != nil {
-		return err
-	}
-
-	result, err := gen.GenerateDiagram(ctx, args[0], diagramType, diagramStyle, diagramLayout, diagramComplexity, diagramColors, diagramAnnotations, diagramPreview)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

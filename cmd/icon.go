@@ -1,15 +1,11 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var iconCmd = &cobra.Command{
@@ -52,25 +48,27 @@ func runIcon(cmd *cobra.Command, args []string) error {
 		sizes = append(sizes, size)
 	}
 
-	cfg, err := config.Load(flagModel, flagOutputDir)
+	if err := validateEnum("type", iconType, []string{"app-icon", "favicon", "ui-element"}); err != nil {
+		return err
+	}
+	if err := validateEnum("format", iconFormat, []string{"png", "jpeg"}); err != nil {
+		return err
+	}
+	if err := validateEnum("corners", iconCorners, []string{"rounded", "sharp", ""}); err != nil {
+		return err
+	}
+
+	gen, err := initGenerator(cmd)
+	if err != nil {
+		return err
+	}
+	defer gen.Close()
+
+	result, err := gen.GenerateIcon(cmd.Context(), args[0], sizes, iconType, iconStyle, iconFormat, iconBackground, iconCorners, iconPreview)
 	if err != nil {
 		return err
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
-	if err != nil {
-		return err
-	}
-
-	result, err := gen.GenerateIcon(ctx, args[0], sizes, iconType, iconStyle, iconFormat, iconBackground, iconCorners, iconPreview)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

@@ -1,14 +1,11 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"regexp"
+	"strconv"
 
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var patternCmd = &cobra.Command{
@@ -28,8 +25,10 @@ var (
 	patternPreview bool
 )
 
+var patternSizeRe = regexp.MustCompile(`^(\d+)x(\d+)$`)
+
 func init() {
-	patternCmd.Flags().StringVar(&patternSize, "size", "256x256", "Tile size (WxH format)")
+	patternCmd.Flags().StringVar(&patternSize, "size", "256x256", "Tile size (WxH format, 1-4096)")
 	patternCmd.Flags().StringVar(&patternType, "type", "seamless", "Pattern type: seamless, texture, wallpaper")
 	patternCmd.Flags().StringVar(&patternStyle, "style", "", "Art style")
 	patternCmd.Flags().StringVar(&patternDensity, "density", "", "Density: sparse, medium, dense")
@@ -41,30 +40,37 @@ func init() {
 }
 
 func runPattern(cmd *cobra.Command, args []string) error {
-	sizeRe := regexp.MustCompile(`^\d+x\d+$`)
-	if !sizeRe.MatchString(patternSize) {
+	matches := patternSizeRe.FindStringSubmatch(patternSize)
+	if matches == nil {
 		return fmt.Errorf("invalid size format: %s (expected WxH, e.g., 256x256)", patternSize)
 	}
+	w, _ := strconv.Atoi(matches[1])
+	h, _ := strconv.Atoi(matches[2])
+	if w < 1 || w > 4096 || h < 1 || h > 4096 {
+		return fmt.Errorf("size dimensions must be between 1 and 4096, got %dx%d", w, h)
+	}
 
-	cfg, err := config.Load(flagModel, flagOutputDir)
+	if err := validateEnum("type", patternType, []string{"seamless", "texture", "wallpaper"}); err != nil {
+		return err
+	}
+	if err := validateEnum("density", patternDensity, []string{"sparse", "medium", "dense", ""}); err != nil {
+		return err
+	}
+	if err := validateEnum("colors", patternColors, []string{"mono", "duotone", "colorful", ""}); err != nil {
+		return err
+	}
+
+	gen, err := initGenerator(cmd)
+	if err != nil {
+		return err
+	}
+	defer gen.Close()
+
+	result, err := gen.GeneratePattern(cmd.Context(), args[0], patternSize, patternType, patternStyle, patternDensity, patternColors, patternRepeat, patternPreview)
 	if err != nil {
 		return err
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
-	if err != nil {
-		return err
-	}
-
-	result, err := gen.GeneratePattern(ctx, args[0], patternSize, patternType, patternStyle, patternDensity, patternColors, patternRepeat, patternPreview)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

@@ -3,6 +3,7 @@ package generator
 import (
 	"context"
 	"fmt"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"github.com/michaellee8/nanobanana-cli/internal/fileutil"
 	"github.com/michaellee8/nanobanana-cli/internal/preview"
 )
+
+const maxInputFileSize = 20 * 1024 * 1024 // 20 MB
 
 type Generator struct {
 	client    *genai.Client
@@ -33,6 +36,12 @@ func New(ctx context.Context, apiKey, model, outputDir string) (*Generator, erro
 		model:     model,
 		outputDir: outputDir,
 	}, nil
+}
+
+// Close releases resources held by the generator.
+func (g *Generator) Close() {
+	// genai.Client does not currently require cleanup, but this method
+	// exists so callers can use defer gen.Close() consistently.
 }
 
 // GenerateResult holds the result of a generation operation.
@@ -73,7 +82,7 @@ func (g *Generator) Generate(ctx context.Context, prompt string, count int, styl
 			continue
 		}
 
-		saved, err := g.saveImagesFromResponse(result, prompt)
+		saved, err := g.saveImages(result, prompt, "")
 		if err != nil {
 			lastErr = err
 			continue
@@ -85,11 +94,7 @@ func (g *Generator) Generate(ctx context.Context, prompt string, count int, styl
 		return nil, fmt.Errorf("all generations failed: %w", lastErr)
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -115,6 +120,14 @@ func (g *Generator) editOrRestore(ctx context.Context, imagePath, instructions, 
 	resolved, err := fileutil.FindImage(imagePath)
 	if err != nil {
 		return nil, err
+	}
+
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to stat image: %w", err)
+	}
+	if info.Size() > maxInputFileSize {
+		return nil, fmt.Errorf("image file too large: %d bytes (max %d bytes)", info.Size(), maxInputFileSize)
 	}
 
 	imageData, err := os.ReadFile(resolved)
@@ -143,16 +156,12 @@ func (g *Generator) editOrRestore(ctx context.Context, imagePath, instructions, 
 		return nil, fmt.Errorf("API error: %w", err)
 	}
 
-	files, err := g.saveImagesFromResponse(result, instructions)
+	files, err := g.saveImages(result, instructions, "")
 	if err != nil {
 		return nil, err
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -167,6 +176,11 @@ func (g *Generator) GenerateIcon(ctx context.Context, prompt string, sizes []int
 	}
 
 	enhanced := buildIconPrompt(prompt, iconType, style, background, corners)
+
+	ext := format
+	if ext == "" {
+		ext = "png"
+	}
 
 	var files []string
 	for _, size := range sizes {
@@ -184,22 +198,14 @@ func (g *Generator) GenerateIcon(ctx context.Context, prompt string, sizes []int
 			continue
 		}
 
-		ext := format
-		if ext == "" {
-			ext = "png"
-		}
-		saved, err := g.saveImagesFromResponseWithExt(result, fmt.Sprintf("icon_%s_%d", prompt, size), ext)
+		saved, err := g.saveImages(result, fmt.Sprintf("icon_%s_%d", prompt, size), ext)
 		if err != nil {
 			continue
 		}
 		files = append(files, saved...)
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -234,18 +240,14 @@ func (g *Generator) GeneratePattern(ctx context.Context, prompt, size, patternTy
 			continue
 		}
 
-		saved, err := g.saveImagesFromResponse(result, fmt.Sprintf("pattern_%s", prompt))
+		saved, err := g.saveImages(result, fmt.Sprintf("pattern_%s", prompt), "")
 		if err != nil {
 			continue
 		}
 		files = append(files, saved...)
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -254,7 +256,7 @@ func (g *Generator) GeneratePattern(ctx context.Context, prompt, size, patternTy
 }
 
 // GenerateStory creates a visual story sequence.
-func (g *Generator) GenerateStory(ctx context.Context, prompt string, steps int, storyType, style, layout, transition, format string, doPreview bool) (*GenerateResult, error) {
+func (g *Generator) GenerateStory(ctx context.Context, prompt string, steps int, storyType, style, layout, transition string, doPreview bool) (*GenerateResult, error) {
 	if err := fileutil.EnsureOutputDir(g.outputDir); err != nil {
 		return nil, err
 	}
@@ -275,7 +277,7 @@ func (g *Generator) GenerateStory(ctx context.Context, prompt string, steps int,
 			continue
 		}
 
-		saved, err := g.saveImagesFromResponse(result, fmt.Sprintf("story_%s_step%d", prompt, i))
+		saved, err := g.saveImages(result, fmt.Sprintf("story_%s_step%d", prompt, i), "")
 		if err != nil {
 			continue
 		}
@@ -283,11 +285,7 @@ func (g *Generator) GenerateStory(ctx context.Context, prompt string, steps int,
 		fmt.Printf("Step %d/%d complete\n", i, steps)
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -314,16 +312,12 @@ func (g *Generator) GenerateDiagram(ctx context.Context, prompt, diagramType, st
 		return nil, fmt.Errorf("API error: %w", err)
 	}
 
-	files, err := g.saveImagesFromResponse(result, fmt.Sprintf("diagram_%s", prompt))
+	files, err := g.saveImages(result, fmt.Sprintf("diagram_%s", prompt), "")
 	if err != nil {
 		return nil, err
 	}
 
-	if doPreview {
-		for _, f := range files {
-			_ = preview.OpenImage(f)
-		}
-	}
+	previewFiles(files, doPreview)
 
 	return &GenerateResult{
 		Files:   files,
@@ -333,7 +327,9 @@ func (g *Generator) GenerateDiagram(ctx context.Context, prompt, diagramType, st
 
 // --- Response handling ---
 
-func (g *Generator) saveImagesFromResponseWithExt(result *genai.GenerateContentResponse, promptHint, forceExt string) ([]string, error) {
+// saveImages extracts images from an API response and saves them to disk.
+// If forceExt is non-empty, it overrides the extension derived from the MIME type.
+func (g *Generator) saveImages(result *genai.GenerateContentResponse, promptHint, forceExt string) ([]string, error) {
 	var files []string
 
 	if result == nil || len(result.Candidates) == 0 {
@@ -346,7 +342,15 @@ func (g *Generator) saveImagesFromResponseWithExt(result *genai.GenerateContentR
 		}
 		for _, part := range candidate.Content.Parts {
 			if part.InlineData != nil && len(part.InlineData.Data) > 0 {
-				path := fileutil.GenerateFilename(promptHint, forceExt, g.outputDir)
+				ext := forceExt
+				if ext == "" {
+					ext = extFromMIME(part.InlineData.MIMEType)
+				}
+
+				path, err := fileutil.GenerateFilename(promptHint, ext, g.outputDir)
+				if err != nil {
+					return nil, fmt.Errorf("failed to generate filename: %w", err)
+				}
 				if err := fileutil.SaveImage(part.InlineData.Data, path); err != nil {
 					return nil, fmt.Errorf("failed to save image: %w", err)
 				}
@@ -364,57 +368,50 @@ func (g *Generator) saveImagesFromResponseWithExt(result *genai.GenerateContentR
 	return files, nil
 }
 
-func (g *Generator) saveImagesFromResponse(result *genai.GenerateContentResponse, promptHint string) ([]string, error) {
-	var files []string
-
-	if result == nil || len(result.Candidates) == 0 {
-		return nil, fmt.Errorf("no response from API")
+// previewFiles opens files in the default image viewer if doPreview is true.
+func previewFiles(files []string, doPreview bool) {
+	if !doPreview {
+		return
 	}
-
-	for _, candidate := range result.Candidates {
-		if candidate.Content == nil {
-			continue
-		}
-		for _, part := range candidate.Content.Parts {
-			if part.InlineData != nil && len(part.InlineData.Data) > 0 {
-				ext := "png"
-				if strings.Contains(part.InlineData.MIMEType, "jpeg") || strings.Contains(part.InlineData.MIMEType, "jpg") {
-					ext = "jpg"
-				}
-
-				path := fileutil.GenerateFilename(promptHint, ext, g.outputDir)
-				if err := fileutil.SaveImage(part.InlineData.Data, path); err != nil {
-					return nil, fmt.Errorf("failed to save image: %w", err)
-				}
-
-				absPath, _ := filepath.Abs(path)
-				files = append(files, absPath)
-			}
+	for _, f := range files {
+		if err := preview.OpenImage(f); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not open preview for %s: %v\n", f, err)
 		}
 	}
+}
 
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no images in API response")
+// extFromMIME returns a file extension for a MIME type.
+// Falls back to "png" if the type is unknown.
+func extFromMIME(mimeType string) string {
+	// Try the standard library first
+	exts, _ := mime.ExtensionsByType(mimeType)
+	if len(exts) > 0 {
+		// Extensions include the leading dot, e.g. ".png"
+		return strings.TrimPrefix(exts[0], ".")
 	}
+	// Fallback for common image types the stdlib may not know
+	switch {
+	case strings.Contains(mimeType, "jpeg"), strings.Contains(mimeType, "jpg"):
+		return "jpg"
+	case strings.Contains(mimeType, "webp"):
+		return "webp"
+	case strings.Contains(mimeType, "gif"):
+		return "gif"
+	default:
+		return "png"
+	}
+}
 
-	return files, nil
+// detectMIMEType returns the MIME type for an image file based on its extension.
+func detectMIMEType(path string) string {
+	mimeType := mime.TypeByExtension(filepath.Ext(path))
+	if mimeType != "" {
+		return mimeType
+	}
+	return "image/png"
 }
 
 // --- Prompt builders ---
-
-func detectMIMEType(path string) string {
-	lower := strings.ToLower(path)
-	switch {
-	case strings.HasSuffix(lower, ".jpg"), strings.HasSuffix(lower, ".jpeg"):
-		return "image/jpeg"
-	case strings.HasSuffix(lower, ".gif"):
-		return "image/gif"
-	case strings.HasSuffix(lower, ".webp"):
-		return "image/webp"
-	default:
-		return "image/png"
-	}
-}
 
 func buildBatchPrompts(base string, styles, variations []string, count int) []string {
 	var prompts []string

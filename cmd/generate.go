@@ -1,14 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var generateCmd = &cobra.Command{
@@ -38,16 +34,15 @@ func init() {
 }
 
 func runGenerate(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(flagModel, flagOutputDir)
-	if err != nil {
-		return err
+	if generateCount < 1 || generateCount > 8 {
+		return fmt.Errorf("count must be between 1 and 8")
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
+	gen, err := initGenerator(cmd)
 	if err != nil {
 		return err
 	}
+	defer gen.Close()
 
 	var styles, variations []string
 	if generateStyles != "" {
@@ -62,18 +57,11 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		seedPtr = &generateSeed
 	}
 
-	if generateCount < 1 || generateCount > 8 {
-		return fmt.Errorf("count must be between 1 and 8")
-	}
-
-	result, err := gen.Generate(ctx, args[0], generateCount, styles, variations, seedPtr, generatePreview)
+	result, err := gen.Generate(cmd.Context(), args[0], generateCount, styles, variations, seedPtr, generatePreview)
 	if err != nil {
 		return err
 	}
 
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

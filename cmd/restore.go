@@ -1,13 +1,7 @@
 package cmd
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var restoreCmd = &cobra.Command{
@@ -25,25 +19,17 @@ func init() {
 }
 
 func runRestore(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(flagModel, flagOutputDir)
+	gen, err := initGenerator(cmd)
+	if err != nil {
+		return err
+	}
+	defer gen.Close()
+
+	result, err := gen.Restore(cmd.Context(), args[0], args[1], restorePreview)
 	if err != nil {
 		return err
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
-	if err != nil {
-		return err
-	}
-
-	result, err := gen.Restore(ctx, args[0], args[1], restorePreview)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

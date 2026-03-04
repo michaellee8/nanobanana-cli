@@ -11,7 +11,8 @@ import (
 var sanitizeRe = regexp.MustCompile(`[^a-zA-Z0-9_]+`)
 
 // GenerateFilename creates a sanitized filename from a prompt.
-func GenerateFilename(prompt, ext, outputDir string) string {
+// Returns an error if all candidate filenames are already taken.
+func GenerateFilename(prompt, ext, outputDir string) (string, error) {
 	name := sanitizeRe.ReplaceAllString(prompt, "_")
 	if len(name) > 32 {
 		name = name[:32]
@@ -23,16 +24,16 @@ func GenerateFilename(prompt, ext, outputDir string) string {
 
 	base := filepath.Join(outputDir, name+"."+ext)
 	if _, err := os.Stat(base); os.IsNotExist(err) {
-		return base
+		return base, nil
 	}
 
 	for i := 2; i < 1000; i++ {
 		candidate := filepath.Join(outputDir, fmt.Sprintf("%s_%d.%s", name, i, ext))
 		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
+			return candidate, nil
 		}
 	}
-	return base
+	return "", fmt.Errorf("could not generate unique filename for %q (tried 999 variants)", name)
 }
 
 // EnsureOutputDir creates the output directory if it doesn't exist.

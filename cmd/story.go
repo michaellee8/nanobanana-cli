@@ -1,13 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
-
-	"github.com/michaellee8/nanobanana-cli/internal/config"
-	"github.com/michaellee8/nanobanana-cli/internal/generator"
 )
 
 var storyCmd = &cobra.Command{
@@ -23,7 +19,6 @@ var (
 	storyStyle      string
 	storyLayout     string
 	storyTransition string
-	storyFormat     string
 	storyPreview    bool
 )
 
@@ -33,7 +28,6 @@ func init() {
 	storyCmd.Flags().StringVar(&storyStyle, "style", "", "Art style")
 	storyCmd.Flags().StringVar(&storyLayout, "layout", "", "Layout style")
 	storyCmd.Flags().StringVar(&storyTransition, "transition", "", "Transition style: smooth, dramatic, fade")
-	storyCmd.Flags().StringVar(&storyFormat, "format", "", "Output format")
 	storyCmd.Flags().BoolVar(&storyPreview, "preview", false, "Open generated story images")
 
 	rootCmd.AddCommand(storyCmd)
@@ -44,25 +38,24 @@ func runStory(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("steps must be between 2 and 8")
 	}
 
-	cfg, err := config.Load(flagModel, flagOutputDir)
+	if err := validateEnum("type", storyType, []string{"story", "process", "tutorial", "timeline"}); err != nil {
+		return err
+	}
+	if err := validateEnum("transition", storyTransition, []string{"smooth", "dramatic", "fade", ""}); err != nil {
+		return err
+	}
+
+	gen, err := initGenerator(cmd)
+	if err != nil {
+		return err
+	}
+	defer gen.Close()
+
+	result, err := gen.GenerateStory(cmd.Context(), args[0], storySteps, storyType, storyStyle, storyLayout, storyTransition, storyPreview)
 	if err != nil {
 		return err
 	}
 
-	ctx := context.Background()
-	gen, err := generator.New(ctx, cfg.APIKey, cfg.Model, cfg.OutputDir)
-	if err != nil {
-		return err
-	}
-
-	result, err := gen.GenerateStory(ctx, args[0], storySteps, storyType, storyStyle, storyLayout, storyTransition, storyFormat, storyPreview)
-	if err != nil {
-		return err
-	}
-
-	fmt.Println(result.Message)
-	for _, f := range result.Files {
-		fmt.Println(f)
-	}
+	printResult(result)
 	return nil
 }

@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 
 	"github.com/spf13/cobra"
+
+	"github.com/michaellee8/nanobanana-cli/internal/config"
 )
 
 var (
@@ -19,13 +23,16 @@ var rootCmd = &cobra.Command{
 }
 
 func Execute() {
-	if err := rootCmd.Execute(); err != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+
+	if err := rootCmd.ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&flagModel, "model", "", "Model name (default: gemini-2.0-flash-preview-image-generation)")
-	rootCmd.PersistentFlags().StringVarP(&flagOutputDir, "output-dir", "o", "", "Output directory (default: ./nanobanana-output/)")
+	rootCmd.PersistentFlags().StringVar(&flagModel, "model", "", fmt.Sprintf("Model name (default: %s)", config.DefaultModel))
+	rootCmd.PersistentFlags().StringVarP(&flagOutputDir, "output-dir", "o", "", fmt.Sprintf("Output directory (default: ./%s/)", config.DefaultOutputDir))
 }
